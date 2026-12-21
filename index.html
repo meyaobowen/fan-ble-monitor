@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>温控风扇 · 蓝牙监控</title>
+<style>
+body{font:1rem system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;background:#f1f5f9;color:#172033}button,input{font:inherit;padding:.55rem;box-sizing:border-box}input{width:100%}label{display:block;margin:.6rem 0}dl{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;background:white;padding:1rem;border-radius:.7rem}dd{margin:0}#link{overflow-wrap:anywhere}
+</style>
+<h1>温控风扇</h1>
+<button id="connect">连接蓝牙</button> <button id="disconnect" disabled>断开</button>
+<details><summary>蓝牙通道设置</summary>
+<p>默认尝试常见透传服务；如果找不到，请从 BLE 调试工具查看实际 UUID 并填写。支持 4 位短 UUID 或完整 UUID。</p>
+<label>服务 UUID <input id="service" placeholder="例如 FFE0"></label>
+<label>写入特征 UUID <input id="tx" placeholder="留空则按属性查找"></label>
+<label>通知特征 UUID <input id="rx" placeholder="留空则按属性查找"></label>
+</details>
+<p id="link" role="status">未连接</p>
+<dl>
+<dt>环境温度</dt><dd id="ambient">—</dd>
+<dt>主控温度</dt><dd id="mcu">—</dd>
+<dt>NTC 采样电压</dt><dd id="voltage">—</dd>
+<dt>PWM 占空比</dt><dd id="duty">—</dd>
+<dt>设备状态</dt><dd id="alarm">—</dd>
+</dl>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const fields = ['ambient', 'mcu', 'voltage', 'duty', 'alarm'];
+const services = ['ffe0', 'fff0', '6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+const request = Uint8Array.of(1, 3, 0, 0, 0, 5, 0x85, 0xc9);
+let current;
+
+function uuid(value) {
+  const s = value.trim().toLowerCase();
+  return /^[0-9a-f]{4}$/.test(s) ? `0000${s}-0000-1000-8000-00805f9b34fb` : s;
+}
+function crc(bytes) {
+  let c = 0xffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = (c >>> 1) ^ ((c & 1) ? 0xa001 : 0);
+  }
+  return c;
+}
+function consume(buffer, bytes) {
+  buffer.push(...bytes);
+  // 通知边界不一定是 Modbus 帧边界，逐字节查找有效帧。
+  while (buffer.length >= 3) {
+    const len = buffer[0] === 1 ? (buffer[1] === 3 && buffer[2] === 10 ? 15 : buffer[1] === 0x83 ? 5 : 0) : 0;
+    if (!len) { buffer.shift(); continue; }
+    if (buffer.length < len) return null;
+    if (crc(buffer.slice(0, len - 2)) !== (buffer[len - 2] | buffer[len - 1] << 8)) {
+      buffer.shift(); continue;
+    }
+    const frame = buffer.splice(0, len);
+    if (len === 5) return {error: frame[2]};
+    return {values: Array.from({length: 5}, (_, i) => frame[3 + i * 2] * 256 + frame[4 + i * 2])};
+  }
+  return null;
+}
+function format([ambient, mcu, voltage, duty, flags]) {
+  const temp = n => n === 0x8000 ? '无效' : `${((n >= 0x8000 ? n - 0x10000 : n) / 10).toFixed(1)} ℃`;
+  const alarms = ['探头故障', '主控过热', '模拟模式', '存储异常'].filter((_, i) => flags & (1 << i));
+  return [temp(ambient), temp(mcu), voltage === 0xffff ? '无效' : `${voltage} mV`, `${duty}%`, alarms.join('、') || '正常'];
+}
+function display(message, values = []) {
+  $('link').textContent = message;
+  fields.forEach((id, i) => { $(id).textContent = values[i] ?? '—'; });
+}
+function stop(session, message) {
+  if (current !== session) return;
+  current = undefined;
+  clearTimeout(session.next);
+  session.complete?.({});
+  session.device?.gatt.disconnect();
+  $('connect').disabled = false;
+  $('disconnect').disabled = true;
+  display(message);
+}
+async function channel(server, candidates, txId, rxId) {
+  const writable = c => c.properties.write || c.properties.writeWithoutResponse;
+  const notifiable = c => c.properties.notify || c.properties.indicate;
+  for (const id of candidates) {
+    let chars;
+    try { chars = await (await server.getPrimaryService(id)).getCharacteristics(); }
+    catch (e) { if (e.name === 'NotFoundError') continue; throw e; }
+    const tx = chars.filter(c => writable(c) && (!txId || c.uuid === txId));
+    const rx = chars.filter(c => notifiable(c) && (!rxId || c.uuid === rxId));
+    if (tx.length === 1 && rx.length === 1) return [tx[0], rx[0]];
+  }
+  throw Error('未找到唯一的透传通道，请填写实际服务及写入、通知特征 UUID。');
+}
+async function poll(session) {
+  if (current !== session) return;
+  const start = performance.now();
+  session.buffer.length = 0;
+  const answer = new Promise(resolve => {
+    const timer = setTimeout(() => session.complete({}), 1000);
+    session.complete = result => {
+      clearTimeout(timer);
+      session.complete = undefined;
+      resolve(result);
+    };
+  });
+  try {
+    const tx = session.tx;
+    const write = tx.properties.write ? tx.writeValueWithResponse(request) : tx.writeValueWithoutResponse(request);
+    const [result] = await Promise.all([answer, write]);
+    if (current !== session) return;
+    if (result.values) display(`已连接 · ${new Date().toLocaleTimeString()}`, format(result.values));
+    else display(result.error ? `设备返回异常 ${result.error} · 数据已过期` : '等待应答超时 · 数据已过期');
+    // 超时后留出一段空档，避免迟到的通知紧跟下一次查询。
+    const delay = result.values || result.error ? Math.max(0, 500 - (performance.now() - start)) : 500;
+    session.next = setTimeout(() => poll(session), delay);
+  } catch (e) { stop(session, `通信中断：${e.message}`); }
+}
+$('connect').onclick = async () => {
+  if (!navigator.bluetooth) { display('需要支持 Web Bluetooth 的 Android Chrome，并通过 HTTPS 打开。'); return; }
+  const session = {buffer: []};
+  current = session;
+  $('connect').disabled = true;
+  display('正在选择蓝牙设备…');
+  try {
+    const service = uuid($('service').value);
+    const txId = uuid($('tx').value), rxId = uuid($('rx').value);
+    const candidates = service ? [service] : services.map(uuid);
+    const device = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: candidates});
+    session.device = device;
+    device.addEventListener('gattserverdisconnected', () => stop(session, '蓝牙已断开 · 数据已过期'), {once: true});
+    const server = await device.gatt.connect();
+    const [tx, rx] = await channel(server, candidates, txId, rxId);
+    session.tx = tx;
+    rx.addEventListener('characteristicvaluechanged', event => {
+      if (current !== session || !session.complete) return;
+      const view = event.target.value;
+      const frame = consume(session.buffer, new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+      if (frame) session.complete(frame);
+    });
+    await rx.startNotifications();
+    if (current !== session) return;
+    $('disconnect').disabled = false;
+    display('已连接，等待首笔数据…');
+    void poll(session);
+  } catch (e) { stop(session, `未能连接：${e.message}`); }
+};
+$('disconnect').onclick = () => { if (current) stop(current, '已断开 · 数据已过期'); };
+</script>
+</html>
