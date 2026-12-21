@@ -2,26 +2,46 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>温控风扇 · 蓝牙监控</title>
+<meta name="theme-color" content="#0b141a">
+<title>温控风扇 · ybw</title>
 <style>
-body{font:1rem system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;background:#f1f5f9;color:#172033}button,input{font:inherit;padding:.55rem;box-sizing:border-box}input{width:100%}label{display:block;margin:.6rem 0}dl{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;background:white;padding:1rem;border-radius:.7rem}dd{margin:0}#link{overflow-wrap:anywhere}
+:root{color-scheme:dark;--bg:#0b141a;--panel:#111f27;--line:#2a3d45;--text:#e8f5f3;--muted:#a6bac0;--accent:#72f1cc;--warn:#ffc88c}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#17383a,var(--bg) 35rem);color:var(--text);font:1rem/1.5 system-ui,sans-serif}main{max-width:45rem;margin:auto;padding:1.4rem clamp(1rem,5vw,2rem) 2rem}
+header,.actions,.section-head,footer{display:flex;align-items:center;justify-content:space-between;gap:.65rem}.brand,.eyebrow,.index,footer{font:600 .75rem/1.4 ui-monospace,monospace;letter-spacing:.12em}.brand{color:var(--accent);font-size:1.1rem}.eyebrow,.index,footer{color:var(--muted)}
+.hero,.metric,details{border:1px solid var(--line);border-radius:1.15rem}.hero{margin-top:1rem;padding:clamp(1rem,5vw,1.8rem);background:linear-gradient(135deg,#193638,#11212a 75%);box-shadow:0 1rem 3rem #0003}.hero h1{font-size:clamp(1.65rem,6vw,2.5rem);margin:.35rem 0}.hero p{margin:0;color:var(--muted)}.actions{justify-content:flex-start;margin-top:1.1rem;flex-wrap:wrap}
+button,input{font:inherit}button{min-height:2.75rem;padding:.5rem .9rem;border:1px solid var(--line);border-radius:.7rem;background:#192b34;color:var(--text);cursor:pointer}#connect{background:var(--accent);border-color:transparent;color:#09231d;font-weight:750}button:disabled{opacity:.45;cursor:default}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#link{margin:.8rem 0 0;overflow-wrap:anywhere;font-size:.88rem}#link::before{content:'';display:inline-block;width:.5rem;height:.5rem;margin-right:.5rem;border-radius:50%;background:var(--muted)}#link[data-state=live]{color:var(--accent)}#link[data-state=live]::before{background:var(--accent)}
+.section-head{margin:1.35rem 0 .65rem}.section-head h2{margin:0;font-size:1.05rem}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:0}.metric{background:var(--panel);min-width:0;padding:clamp(.7rem,3vw,1.15rem)}.metric dt{margin-top:.45rem;font-size:.88rem;color:var(--muted)}dd{margin:.15rem 0 0;font-size:clamp(1.2rem,5vw,1.9rem);font-weight:720;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric:first-child dd{color:var(--accent)}.wide{grid-column:1/-1}.wide dd{font-size:1rem}.wide dd[data-warn=true]{color:var(--warn)}
+progress{display:block;width:100%;height:.4rem;margin:.45rem 0 0;appearance:none;border:0;background:#294048;border-radius:1rem;accent-color:var(--accent)}progress[hidden]{display:none}progress::-webkit-progress-bar{background:#294048;border-radius:1rem}progress::-webkit-progress-value{background:var(--accent);border-radius:1rem}
+details{margin-top:1rem;padding:.75rem 1rem;background:var(--panel)}summary{min-height:1.7rem;cursor:pointer}details p,label{color:var(--muted);font-size:.88rem}label{display:block;margin:.6rem 0}input{width:100%;margin-top:.25rem;padding:.55rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg);color:var(--text)}footer{margin-top:1.1rem}
 </style>
-<h1>温控风扇</h1>
-<button id="connect">连接蓝牙</button> <button id="disconnect" disabled>断开</button>
+<main>
+<header><span class="brand">ybw</span><span class="eyebrow">STM32 / BLE</span></header>
+<section class="hero" aria-labelledby="title">
+<span class="eyebrow">温控风扇 · 实时监控</span>
+<h1 id="title">蓝牙监控仪表盘</h1>
+<p>连接 HC-05，查看风扇板当前读数。</p>
+<div class="actions"><button id="connect">连接蓝牙</button><button id="disconnect" disabled>断开</button></div>
+<p id="link" role="status">未连接</p>
+</section>
+<section aria-labelledby="metrics">
+<div class="section-head"><h2 id="metrics">设备读数</h2><span class="eyebrow">约 500 ms / 次</span></div>
+<dl>
+<div class="metric"><span class="index" aria-hidden="true">01 / TEMP</span><dt>环境温度</dt><dd id="ambient">—</dd></div>
+<div class="metric"><span class="index" aria-hidden="true">02 / MCU</span><dt>主控温度</dt><dd id="mcu">—</dd></div>
+<div class="metric"><span class="index" aria-hidden="true">03 / NTC</span><dt>NTC 采样电压</dt><dd id="voltage">—</dd></div>
+<div class="metric"><span class="index" aria-hidden="true">04 / PWM</span><dt>PWM 占空比</dt><dd id="duty">—</dd><dd><progress id="duty-bar" max="100" value="0" aria-label="PWM 占空比" hidden></progress></dd></div>
+<div class="metric wide"><span class="index" aria-hidden="true">05 / STATUS</span><dt>设备状态</dt><dd id="alarm">—</dd></div>
+</dl>
+</section>
 <details><summary>蓝牙通道设置</summary>
-<p>已预填本工程实测的 HC-05 通道，直接连接即可。更换模块时可修改这些值。支持 4 位短 UUID 或完整 UUID。</p>
+<p>已预填本工程实测的 HC-05 通道。更换模块时可修改这些值。支持 4 位短 UUID 或完整 UUID。</p>
 <label>服务 UUID <input id="service" value="FFE0" placeholder="留空则尝试常见服务"></label>
 <label>写入特征 UUID <input id="tx" value="FFE1" placeholder="留空则按属性查找"></label>
 <label>通知特征 UUID <input id="rx" value="FFE1" placeholder="留空则按属性查找"></label>
 </details>
-<p id="link" role="status">未连接</p>
-<dl>
-<dt>环境温度</dt><dd id="ambient">—</dd>
-<dt>主控温度</dt><dd id="mcu">—</dd>
-<dt>NTC 采样电压</dt><dd id="voltage">—</dd>
-<dt>PWM 占空比</dt><dd id="duty">—</dd>
-<dt>设备状态</dt><dd id="alarm">—</dd>
-</dl>
+<footer><span>设计 · ybw</span><span>只读监控</span></footer>
+</main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -64,8 +84,16 @@ function format([ambient, mcu, voltage, duty, flags]) {
   return [temp(ambient), temp(mcu), voltage === 0xffff ? '无效' : `${voltage} mV`, `${duty}%`, alarms.join('、') || '正常'];
 }
 function display(message, values = []) {
-  $('link').textContent = message;
+  const live = values.length > 0;
+  const link = $('link');
+  // 状态不变时不重复播报；更新时间仍随数据刷新。
+  link.dataset.state = live ? 'live' : 'idle';
+  link.setAttribute('aria-live', live ? 'off' : 'polite');
+  link.textContent = message;
   fields.forEach((id, i) => { $(id).textContent = values[i] ?? '—'; });
+  $('alarm').dataset.warn = live && values[4] !== '正常';
+  $('duty-bar').hidden = !live;
+  $('duty-bar').value = live ? Number.parseFloat(values[3]) : 0;
 }
 function stop(session, message) {
   if (current !== session) return;
