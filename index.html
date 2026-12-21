@@ -9,10 +9,10 @@ body{font:1rem system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1
 <h1>温控风扇</h1>
 <button id="connect">连接蓝牙</button> <button id="disconnect" disabled>断开</button>
 <details><summary>蓝牙通道设置</summary>
-<p>默认尝试常见透传服务；如果找不到，请从 BLE 调试工具查看实际 UUID 并填写。支持 4 位短 UUID 或完整 UUID。</p>
-<label>服务 UUID <input id="service" placeholder="例如 FFE0"></label>
-<label>写入特征 UUID <input id="tx" placeholder="留空则按属性查找"></label>
-<label>通知特征 UUID <input id="rx" placeholder="留空则按属性查找"></label>
+<p>已预填本工程实测的 HC-05 通道，直接连接即可。更换模块时可修改这些值。支持 4 位短 UUID 或完整 UUID。</p>
+<label>服务 UUID <input id="service" value="FFE0" placeholder="留空则尝试常见服务"></label>
+<label>写入特征 UUID <input id="tx" value="FFE1" placeholder="留空则按属性查找"></label>
+<label>通知特征 UUID <input id="rx" value="FFE1" placeholder="留空则按属性查找"></label>
 </details>
 <p id="link" role="status">未连接</p>
 <dl>
